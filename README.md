@@ -1,6 +1,6 @@
-# kmk 1.0.0
+# kmk 1.0.0(Kbj Make)
 
-`kmk` 是一个 C11 的类 GNU Make 构建工具，采用可插拔平台后端。当前已实现的运行后端是 Windows（`backend_win32.c`）；POSIX 后端只完成了接口与迁移设计，尚未编写实现。默认读取当前目录下没有扩展名的 `KMakeScript`，用带标题栏和边框的彩色树状 TUI 显示编译过程；`-Delay MS` 可以放慢编译节奏、让文件一个一个编译，`-Refresh MS` 只调整画面重绘间隔。加上 `-MakeMode` 后读取 `Makefile`。
+`kmk(Kbj Make)` 是一个 C11 的类 GNU Make 构建工具，采用可插拔平台后端。当前已实现的运行后端是 Windows（`backend_win32.c`）；POSIX 后端只完成了接口与迁移设计，尚未编写实现。默认读取当前目录下没有扩展名的 `KMakeScript`，用带标题栏和边框的彩色树状 TUI 显示编译过程；`-Delay MS` 可以放慢编译节奏、让文件一个一个编译，`-Refresh MS` 只调整画面重绘间隔。加上 `-MakeMode` 后读取 `Makefile`。
 
 ## 文件
 
