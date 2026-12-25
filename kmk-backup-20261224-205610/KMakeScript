@@ -1,0 +1,20 @@
+# kmk builds itself with its own KMakeScript language.
+Collecting {
+    TargetExe = kmk.exe
+    Compiler = gcc
+    CFlags = -std=c11 -O2 -Wall -Wextra -D_WIN32_WINNT=0x0601
+    SrcList = List{main.c lang.c compile.c tui.c}
+}
+
+Working {
+    CompileObj : {Compiler} {CFlags} -c {FirstDep} -o {Target}
+    LinkExe : {Compiler} {Deps} -o {Target}
+}
+
+Processing {
+    For Item In {SrcList} {
+        {AsFlat}.o @CompileObj <- {Item}
+        {TargetExe} <- {AsFlat}.o
+    }
+    {TargetExe} @LinkExe
+}
