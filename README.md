@@ -364,7 +364,7 @@ ktest 已拆到独立目录 `..\ktest`，使用 C11 + Win32 API 编写，不依�
 .\ktest.exe --keep
 ```
 
-它会在独立临时目录生成 Makefile、启动真实 kmk、强制 TUI 并通过管道捕获原始 ANSI，验证边框、颜色、成功/失败状态、命令历史、增量与 Delay 串行行为。用例：`success`、`failure`、`incremental`、`parallel`、`large`。详见 [ktest/README.md](../ktest/README.md)。
+它会在独立临时目录生成 Makefile、启动真实 kmk、强制 TUI 并通过管道捕获原始 ANSI，验证边框、颜色、成功/失败状态、命令历史、增量与 Delay 串行行为。用例：`success`、`failure`、`incremental`、`parallel`、`large`。
 ## 验证
 
 已使用 MSYS2 UCRT64 GCC 16.2.0 编译通过（`-Wall -Wextra` 无警告），并验证：
