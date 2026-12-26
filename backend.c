@@ -4,7 +4,7 @@
  * The four core modules include only backend.h. Builds compile this file
  * (not backend_win32.c directly), and the selected backend implementation
  * is included below. Override with -DKMK_BACKEND=1 (Win32) or
- * -DKMK_BACKEND=2 (POSIX, interface prepared but not implemented yet).
+ * -DKMK_BACKEND=2 (POSIX).
  */
 #include "backend.h"
 
@@ -23,5 +23,5 @@
 #if KMK_BACKEND_SELECTED == KMK_BACKEND_WIN32
 #include "backend_win32.c"
 #elif KMK_BACKEND_SELECTED == KMK_BACKEND_POSIX
-#error "kmk: POSIX backend is prepared in docs/POSIX_BACKEND_PLAN.md but backend_posix.c is not implemented yet"
+#include "backend_posix.c"
 #endif

@@ -1,6 +1,6 @@
 # kmk 1.0.0(Kbj Make)
 
-`kmk(Kbj Make)` 是一个 C11 的类 GNU Make 构建工具，采用可插拔平台后端。当前已实现的运行后端是 Windows（`backend_win32.c`）；POSIX 后端只完成了接口与迁移设计，尚未编写实现。默认读取当前目录下没有扩展名的 `KMakeScript`，用带标题栏和边框的彩色树状 TUI 显示编译过程；`-Delay MS` 可以放慢编译节奏、让文件一个一个编译，`-Refresh MS` 只调整画面重绘间隔。加上 `-MakeMode` 后读取 `Makefile`。
+`kmk(Kbj Make)` 是一个 C11 的类 GNU Make 构建工具，采用可插拔平台后端。已实现 Windows（`backend_win32.c`）和 POSIX/Linux（`backend_posix.c`）两个后端。默认读取当前目录下没有扩展名的 `KMakeScript`，用带标题栏和边框的彩色树状 TUI 显示编译过程；`-Delay MS` 可以放慢编译节奏、让文件一个一个编译，`-Refresh MS` 只调整画面重绘间隔。加上 `-MakeMode` 后读取 `Makefile`。
 
 ## 文件
 
@@ -13,12 +13,13 @@
 | `kmk.h` | 公共数据结构与接口 |
 | `backend.h` | 平台无关的后端接口契约（锁、线程、文件、进程、终端） |
 | `backend.c` | 编译期后端选择器：自动按平台选择，可用 `-DKMK_BACKEND=1/2` 覆盖；构建脚本只列它，不再写死 Win32 实现 |
-| `backend_win32.c` | 当前 Windows 后端实现 |
-| `docs/POSIX_BACKEND_PLAN.md` | POSIX 后端设计、接口映射与待办清单（本轮不写实现） |
+| `backend_win32.c` | Windows 后端实现 |
+| `backend_posix.c` | POSIX/Linux 后端实现（pthread、命名信号量 jobserver、fork/exec 输出捕获、TTY 尺寸探测） |
+| `docs/POSIX_BACKEND.md` | POSIX 后端实现说明、平台差异与测试记录 |
 | `KMakeScript` | 用 KMakeScript 构建 kmk 自身 |
 | `Makefile` | 用 MakeMode 构建 kmk 自身 |
 
-`main.c` / `lang.c` / `compile.c` / `tui.c` 不包含 `windows.h`，也不直接调用 Win32 API；所有平台相关操作都通过 `backend.h`。POSIX 后端准备情况见 [docs/POSIX_BACKEND_PLAN.md](docs/POSIX_BACKEND_PLAN.md)。
+`main.c` / `lang.c` / `compile.c` / `tui.c` 不包含 `windows.h`，也不直接调用 Win32 API；所有平台相关操作都通过 `backend.h`。POSIX 后端的实现说明见 [docs/POSIX_BACKEND.md](docs/POSIX_BACKEND.md)。
 
 渲染线程（主线程）只读取加锁的状态快照并输出；编译后端在独立线程中运行调度器，并创建 `-Process N` 个编译工作线程。工作线程不直接写终端。
 
@@ -27,6 +28,14 @@
 ```powershell
 cd kmk
 gcc -std=c11 -O2 -Wall -Wextra -D_WIN32_WINNT=0x0601 main.c lang.c compile.c tui.c backend.c -o kmk.exe
+```
+
+Linux / POSIX（需要 gcc 和 pthread；在 Debian 12 + gcc 12.2 上验证）：
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -pthread main.c lang.c compile.c tui.c backend.c -o kmk
+# 或者使用仓库里的 Makefile（GNU make，或 kmk -MakeMode）
+make
 ```
 
 也可以直接让 kmk 构建自己，包括在 `kmk.exe` 正在运行时重新链接 `kmk.exe`：
@@ -45,6 +54,8 @@ Windows 不允许写入正在运行的 exe，所以当某条即将执行的规�
 4. 重建成功或失败都会清理 `.kmk-tmp-*` 与备份；只有强制杀进程等极端情况可能留下 `.kmk-old-*`，可手动删除（若 `kmk.exe` 缺失则改名回去即可）。
 
 因此在这个 kmk 工程里直接运行 `.\kmk.exe -Process 4` 或 `.\kmk.exe -Delay 800` 会安全地更新自己
+
+POSIX 后端沿用同一套重命名/回滚流程；成功后旧进程的镜像通过 `unlink` 清理（已运行的可执行文件被删除后仍会继续运行到退出），失败时把旧镜像恢复回原路径。
 
 ## 命令行
 
@@ -185,7 +196,7 @@ For Item In {SrcList} {       # Item = src/sub/foo.c
 * 类似 make：目标不存在，或任一依赖比目标新/本次已更新时，才运行该目标的命令。源文件只比较时间戳。
 * KMakeScript 默认构建所有“没有被其他目标依赖”的显式根目标（例如 `app.exe`、额外的测试输出）。`-Target NAME` 可以只构建一个目标。
 * 任一命令失败后不再派发新任务；已经运行的命令允许完成。其上层依赖被阻塞并标红。默认**保留**所有已产生/失败的产物。
-* 命令通过 shell 执行：KMakeScript 默认 `cmd.exe`。若设置 `KMK_SHELL` 为某个 sh/bash 的完整路径，可切换为 POSIX sh。捕获的 stdout/stderr 在失败时显示；成功的非空输出也会显示在报告中。
+* 命令通过 shell 执行：Windows 上 KMakeScript 默认 `cmd.exe`（可用 `KMK_SHELL` 指向 sh/bash）；POSIX 上默认 `/bin/sh`，通过 `execv(shell, [shell, "-c", command])` 执行。捕获的 stdout/stderr 在失败时显示；成功的非空输出也会显示在报告中。
 * 命令输出上限 256 KiB（超出部分丢弃并标记 truncated）。
 
 ### 编译子进程的临时目录
@@ -291,7 +302,7 @@ For Item In {SrcList} {       # Item = src/sub/foo.c
 
 | 变量 | 作用 |
 |---|---|
-| `KMK_SHELL` | 强制指定 shell（`sh`/`bash` 名会按 POSIX `-c` 方式调用，其他按 cmd `/C` 方式） |
+| `KMK_SHELL` | 强制指定 shell；Windows 下 sh/bash 按 `-c` 调用、其他按 cmd `/C` 调用；POSIX 下以 `-c` 调用该可执行文件 |
 | `KMK_PLAIN=1` | 禁用交互 TUI，使用纯文本事件模式 |
 | `KMK_TUI=1` | 即使在管道/伪终端中也强制 ANSI TUI（便于测试捕获） |
 | `KMK_COLS` / `KMK_LINES` | 伪终端模式下的显示尺寸 |
@@ -309,11 +320,20 @@ shell = C:\msys64\usr\bin\sh.exe
 
 | 键 | 作用 |
 |---|---|
-| `path_prepend` | 分号分隔目录；只把实际存在且尚未在 PATH 的目录前置到**当前 kmk 进程**的 PATH，不修改系统/用户环境变量 |
+| `path_prepend` | Windows 用分号分隔，POSIX 用冒号分隔；只把实际存在且尚未在 PATH 的目录前置到**当前 kmk 进程**的 PATH，不修改系统/用户环境变量 |
 | `shell` | 指定 shell 完整路径；优先于自动探测和 API 环境变量 |
-| `msys2_root` | 可选；仅用于在 `<root>\usr\bin\sh.exe` 探测 shell |
+| `msys2_root` | 可选；仅 Windows 使用，用于在 `<root>\usr\bin\sh.exe` 探测 shell |
 
 `KMK_SHELL` 环境变量仍可作为临时调试覆盖；正常配置请写进 `kmk.conf`。`KMK_PATH_PREPEND` 和 `MSYS2_ROOT` 环境变量已不再读取。
+
+POSIX 配置示例：
+
+```ini
+path_prepend = /usr/local/bin:/opt/toolchain/bin
+shell = /bin/bash
+```
+
+仓库自带的 `kmk.conf` 是 Windows 路径；在 POSIX 上这些目录不存在会被跳过，shell 也会回退到自动探测的 `/bin/sh`。POSIX 下也可以写 `shell = bash`（按 PATH 解析）。
 
 ## StrictMode
 
@@ -348,9 +368,9 @@ shell = C:\msys64\usr\bin\sh.exe
 * Windows 可执行文件后缀兼容：MakeMode 下目标写作 `vm_entry` 而 `gcc -o vm_entry` 生成 `vm_entry.exe` 时，存在性与时间戳判断会使用 `vm_entry.exe`，第二次构建不会无意义地重复链接。
 * 配方行逐个在独立 shell 中执行，首个失败即停止；`@`、`-`、`+` 前缀被识别：`@`/`+` 仅移除，`-` 让该行失败后继续。
 * 没有 recipe 的 `all:` 等聚合目标合法；`.PHONY` 目标每次运行；时间戳未变时增量为空操作。
-* `SHELL` 变量可指定 shell（`cmd` 或 sh 类路径）。未指定时 kmk 优先探测 MSYS2 `sh.exe`：探测成功则使用 POSIX sh（便于 `rm`/`mkdir -p`/多行配方），失败或受安全令牌限制时回退到 `cmd.exe`；也可用 `KMK_SHELL` 强制。
+* `SHELL` 变量可指定 shell（`cmd` 或 sh 类路径）。Windows 未指定时 kmk 优先探测 MSYS2 `sh.exe`：探测成功则使用 POSIX sh（便于 `rm`/`mkdir -p`/多行配方），失败或受安全令牌限制时回退到 `cmd.exe`；也可用 `KMK_SHELL` 强制。POSIX 默认 `/bin/sh`，Makefile 的 `SHELL` 指向可执行文件时使用它，否则回退 `/bin/sh`；`kmk.conf` 的 `shell` 和 `KMK_SHELL` 同样有效。
 
-MakeMode 的 shell 回退说明：cmd 模式仍可运行 `gcc` 等原生命令；Unix 工具需要可用的 MSYS2 sh。`kmk` 仍不是完整 GNU Make：不实现 `.SILENT`、`.PRECIOUS`、`$(file)`、双冒号规则、`.SECONDEXPANSION`、`-n`/`-k` 等高级特性；递归 jobserver 仅兼容 kmk 自身递归，不与 GNU make 的 POSIX 管道 jobserver 互通。`vpath/VPATH` 目前用于模式规则前置依赖的文件查找。`$(shell ...)` / `!=` 通过当前 CRT 的 `_popen`（cmd）运行。未实现或特殊的语法会尽量报错，而不会静默改变构建目标。
+MakeMode 的 shell 回退说明：Windows 的 cmd 模式仍可运行 `gcc` 等原生命令；Unix 工具需要可用的 MSYS2 sh。`kmk` 仍不是完整 GNU Make：不实现 `.SILENT`、`.PRECIOUS`、`$(file)`、双冒号规则、`.SECONDEXPANSION`、`-n`/`-k` 等高级特性；递归 jobserver 仅兼容 kmk 自身递归，不与 GNU make 的 POSIX 管道 jobserver 互通。`vpath/VPATH` 目前用于模式规则前置依赖的文件查找。`$(shell ...)` / `!=` 在 Windows 通过当前 CRT 的 `_popen`（cmd）运行，在 POSIX 通过 `popen`（`/bin/sh`）运行。未实现或特殊的语法会尽量报错，而不会静默改变构建目标。
 
 ## ktest：独立 C 编写的 TUI 自动测试工具（在dev-kbj/ktest下不在这里）
 
@@ -386,3 +406,13 @@ ktest 已拆到独立目录 `..\ktest`，使用 C11 + Win32 API 编写，不依�
 * 新版双线 TUI 实测：`KMK_LINES=32`、`KMK_COLS=100` 时帧固定 31 行且每行 100 列，四角为 `╔ ╗ ╚ ╝`；40 个目标的工程中树区域限制在 16 行（上限 20），中间帧显示 `focus: all > t06` 和 `... 3 lines above / ... 31 lines below`，进度条从 `0% 0/40` 经 `13% 5/40` 到 `100% 40/40`；最终帧含 `SUCCESS`。
 * 失败默认保留产物；StrictMode 清除新目标、覆盖产物、配方自建文件/临时目录，且保留构建前原有文件/目录；
 * MakeMode：自举 Makefile、`wildcard`/`patsubst`/`foreach`/条件/`include`/函数、模式规则与静态模式规则、自动变量、多行配方、`-` 忽略错误、`-Target clean`、失败保留与 StrictMode。
+
+Linux/POSIX 后端（Debian 12，gcc 12.2，`-std=c11 -O2 -Wall -Wextra -pthread` 无警告）已验证：
+
+* `-Process 4` 构建双文件 KMakeScript 工程、运行产物、二次运行零命令、修改一个源文件后只重编受影响目标；`Glob` 通配符和 UTF-8 文件名可用；
+* MakeMode：`wildcard`/替换引用/模式规则/自动变量/order-only 依赖/`$(shell ...)`/`!=`、`SHELL=/bin/bash`、`KMK_SHELL`、`kmk.conf` 的 `path_prepend`/`shell`；
+* 递归 make `-j`：子 make 通过命名信号量共享 jobserver，运行后 `/dev/shm/sem.kmk-jobserver-*` 无残留；
+* 失败输出捕获（stdout+stderr、退出码 3）、256 KiB 截断标志、被信号终止的命令显示 143；
+* `-StrictMode` 失败清理本次产物、保留哨兵文件，成功路径无 `.kmk-tmp-*` 残留；
+* PTY（30x100）下原生 TUI：`kmk_console_open` 生效、`TIOCGWINSZ` 尺寸正确、边框与 100% 进度显示、成功退出；
+* POSIX 自重建成功（重建当前运行的 `kmk`、旧备份清理）以及链接失败时旧镜像回滚可运行。

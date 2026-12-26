@@ -339,6 +339,7 @@ static const char *node_artifact_path(Build *b, const char *name, char *alias,
                                       size_t alias_cap)
 {
     if (kmk_path_exists(name)) return name;
+#if defined(_WIN32)
     if (b->make_mode) {
         const char *base = kmk_basename_ptr(name);
         if (strchr(base, '.') == NULL) {
@@ -346,6 +347,11 @@ static const char *node_artifact_path(Build *b, const char *name, char *alias,
             if (kmk_path_exists(alias)) return alias;
         }
     }
+#else
+    (void)b;
+    (void)alias;
+    (void)alias_cap;
+#endif
     return NULL;
 }
 
@@ -507,10 +513,11 @@ static void prepare_child_temp(CompileEngine *eng)
     if (!kmk_os_get_cwd(cwd, sizeof(cwd))) return;
     for (attempt = 0; attempt < 8; attempt++) {
         if (attempt == 0)
-            snprintf(dir, sizeof(dir), "%s\\.kmk-tmp-%lu-%lu", cwd, pid, tick);
+            snprintf(dir, sizeof(dir), "%s" KMK_PATH_SEP ".kmk-tmp-%lu-%lu",
+                     cwd, pid, tick);
         else
-            snprintf(dir, sizeof(dir), "%s\\.kmk-tmp-%lu-%lu-%d", cwd, pid,
-                     tick, attempt);
+            snprintf(dir, sizeof(dir), "%s" KMK_PATH_SEP ".kmk-tmp-%lu-%lu-%d",
+                     cwd, pid, tick, attempt);
         if (kmk_os_mkdir_one(dir) == 1) {
             if (!kmk_os_full_path(dir, full, sizeof(full)) ||
                 strlen(full) >= KMK_PATH_MAX) {
@@ -586,7 +593,7 @@ static void strict_scan_dir(const char *absdir, const char *reldir,
     char child_rel[KMK_PATH_MAX];
     KmkDirIter *it;
     KmkDirEntry entry;
-    snprintf(pattern, sizeof(pattern), "%s\\*", absdir);
+    snprintf(pattern, sizeof(pattern), "%s" KMK_PATH_SEP "*", absdir);
     it = kmk_os_dir_open(pattern);
     if (!it) return;
     while (kmk_os_dir_next(it, &entry)) {
@@ -596,7 +603,8 @@ static void strict_scan_dir(const char *absdir, const char *reldir,
             snprintf(child_rel, sizeof(child_rel), "%s/%s", reldir, entry.name);
         else
             snprintf(child_rel, sizeof(child_rel), "%s", entry.name);
-        snprintf(child_abs, sizeof(child_abs), "%s\\%s", absdir, entry.name);
+        snprintf(child_abs, sizeof(child_abs), "%s" KMK_PATH_SEP "%s", absdir,
+                 entry.name);
         if (entry.is_dir) {
             sv_push(dirs, child_rel);
             /* Never follow junctions/symlinks: they could loop or escape. */

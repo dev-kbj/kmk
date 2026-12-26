@@ -1,6 +1,18 @@
 #ifndef KMK_BACKEND_H
 #define KMK_BACKEND_H
 
+#if !defined(_WIN32)
+/* Expose POSIX 2008 APIs (clock_gettime, sem_open, lstat, ...) when the
+   compiler runs in strict C11 mode.  backend.h is the first header included
+   by every translation unit, so feature macros defined here take effect. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+#endif
+
 /*
  * Platform backend contract for kmk.
  *
@@ -9,8 +21,7 @@
  * threads, locks, process execution, filesystem access, timestamps and
  * terminal setup.
  *
- * Currently implemented: backend_win32.c (Windows).
- * Planned:              backend_posix.c (interface only, not implemented yet).
+ * Implemented: backend_win32.c (Windows) and backend_posix.c (POSIX/Linux).
  */
 
 #include <stddef.h>
@@ -21,6 +32,14 @@
 #define KMK_BACKEND_POSIX 2
 #define KMK_WAIT_INFINITE 0xFFFFFFFFu
 #define KMK_PATH_MAX 4096
+
+/* Directory separator used by the platform-neutral core when it builds
+   paths itself (glob patterns, recursive scans, temporary directories). */
+#if defined(_WIN32)
+#define KMK_PATH_SEP "\\"
+#else
+#define KMK_PATH_SEP "/"
+#endif
 
 /* ---- locks / condition variables / events / threads ------------------ */
 
@@ -160,7 +179,7 @@ int kmk_os_internal_mode(int argc, char **argv, int *exit_code);
  * current process is the renamed old image. Returns 1 if handled.
  */
 int kmk_os_finish_self_replace(const char *new_exe, const char *backup);
-/* Best-effort setup for the current process environment (MSYS2 PATH etc.). */
+/* Best-effort setup for the current process environment (path_prepend etc). */
 void kmk_os_prepare_environment(int make_mode);
 
 #endif /* KMK_BACKEND_H */
