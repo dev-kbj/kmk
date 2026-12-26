@@ -758,6 +758,18 @@ static void init_self_path(CompileEngine *eng)
     }
 }
 
+/* Does path name this very executable?  Both the raw target and the actual
+   artifact path are tried: in MakeMode on Windows a target written as
+   "kmk" is linked to "kmk.exe", so checking only the raw name would miss
+   the running image and the linker would get "Permission denied". */
+static int path_matches_self(CompileEngine *eng, const char *path)
+{
+    char full[KMK_PATH_MAX];
+    if (!path || !path[0] || !eng->self_path[0]) return 0;
+    if (!kmk_os_full_path(path, full, sizeof(full))) return 0;
+    return kmk_stricmp(full, eng->self_path) == 0;
+}
+
 /*
  * Called from a worker just before executing a recipe. If the recipe's target
  * is this very executable, move the running image out of the way so the
@@ -767,12 +779,26 @@ static void prepare_self_replacement(CompileEngine *eng, int node_idx,
                                      const char *target)
 {
     Build *b = eng->b;
-    char full[KMK_PATH_MAX];
+    char alias[KMK_PATH_MAX];
     char backup[KMK_PATH_MAX + 96];
+    const char *artifact;
+    int is_self;
     int len;
     if (!eng->self_path[0] || eng->self_renamed) return;
-    if (!kmk_os_full_path(target, full, sizeof(full))) return;
-    if (kmk_stricmp(full, eng->self_path) != 0) return;
+    is_self = path_matches_self(eng, target);
+    if (!is_self) {
+        artifact = node_artifact_path(b, target, alias, sizeof(alias));
+        if (artifact) is_self = path_matches_self(eng, artifact);
+    }
+#if defined(_WIN32)
+    if (!is_self && b->make_mode &&
+        strchr(kmk_basename_ptr(target), '.') == NULL) {
+        char exe_name[KMK_PATH_MAX];
+        snprintf(exe_name, sizeof(exe_name), "%s.exe", target);
+        is_self = path_matches_self(eng, exe_name);
+    }
+#endif
+    if (!is_self) return;
     len = snprintf(backup, sizeof(backup), "%s.kmk-old-%lu-%lu",
                    eng->self_path, (unsigned long)kmk_os_process_id(),
                    (unsigned long)kmk_os_monotonic_ms());
